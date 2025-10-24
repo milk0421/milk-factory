@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>양치 출석 체크</title>
+<style>
+  :root{
+    --bg:#f7fafc; --card:#ffffff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0;
+    --accent:#2563eb; --accent-700:#1d4ed8; --success:#059669; --danger:#ef4444;
+    --today-bg:#e0f2fe; --chip:#f1f5f9; --chip-border:#e2e8f0;
+    --assistant:#eef2ff; --user:#dcfce7;
+    --rank-bronze:#cd7f32; --rank-silver:#c0c0c0; --rank-gold:#ffd700;
+    --rank-platinum:#e5e4e2; --rank-diamond:#67e8f9; --rank-master:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Apple SD Gothic Neo,Malgun Gothic,sans-serif;
+    background:linear-gradient(180deg,#f8fafc 0%, #eef2ff 100%); color:var(--text);
+  }
+  .wrap{max-width:960px;margin:28px auto;padding:20px}
+  .card{
+    background:var(--card); border:1px solid var(--border); border-radius:16px;
+    box-shadow:0 8px 24px rgba(0,0,0,.06); overflow:hidden;
+  }
+
+  /* 탭 */
+  .tabs{display:flex; gap:8px; padding:10px; background:#fff; border-bottom:1px solid var(--border)}
+  .tabs button{flex:1; padding:10px 14px; border:1px solid var(--border); background:#fff; cursor:pointer; border-radius:999px; font-weight:700; font-size:15px}
+  .tabs button[aria-selected="true"]{background:var(--accent); color:#fff; border-color:var(--accent)}
+
+  /* 헤더 */
+  header.app{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 20px; border-bottom:1px solid var(--border)}
+  .title{display:flex; align-items:center; gap:12px}
+  .badge{display:inline-flex; align-items:center; justify-content:center; width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;font-size:18px}
+  h1{font-size:20px;margin:0}
+  .sub{color:var(--muted);font-size:14px;margin-top:2px}
+  .today{font-weight:700;color:var(--accent-700);white-space:nowrap; cursor:pointer}
+
+  .hdr-actions{display:flex; gap:8px; align-items:center}
+  .icon-btn{border:1px solid var(--border); background:#fff; color:#0f172a; cursor:pointer; width:38px;height:38px;border-radius:10px; font-size:18px; line-height:1; display:inline-flex; align-items:center; justify-content:center}
+  .icon-btn:hover{filter:brightness(1.03)}
+  .trophy-btn{transition:filter .2s ease, transform .05s ease}
+  .trophy-btn:active{transform:translateY(1px)}
+
+  /* ===== 슬라이더 + 클릭 안정화 ===== */
+  .views{position:relative; overflow:hidden; touch-action: pan-y;}
+  .rail{display:flex; transform:translate3d(0,0,0); transition:transform .3s ease; will-change:transform; backface-visibility:hidden}
+  .view{flex:0 0 100%; min-width:100%; min-height:720px; position:relative; z-index:0} /* ⬆ 데스크톱에서 더 큼 */
+  .view[aria-hidden="true"]{pointer-events:none}
+  .view[aria-hidden="false"]{pointer-events:auto; z-index:1}
+  .view-inner{padding:0 16px 20px 16px}
+
+  /* 캘린더 */
+  .action-row{display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--border)}
+  .streaks{display:flex; gap:10px; flex-wrap:wrap}
+  .chip{display:inline-flex; gap:8px; align-items:center; background:var(--chip); border:1px solid var(--chip-border); border-radius:999px; padding:6px 12px; font-size:14px}
+  .chip b{font-weight:800}
+  .btn{appearance:none; border:1px solid var(--border); background:#fff; color:#0f172a; cursor:pointer; padding:9px 14px; border-radius:10px; font-size:15px; font-weight:700; transition:transform .05s ease, filter .2s ease, opacity .2s ease}
+  .btn:hover{filter:brightness(1.02)} .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+  .btn.danger{background:#fff; color:var(--danger); border-color:#fecaca}
+  .btn[disabled]{opacity:.6; cursor:not-allowed}
+
+  .cal{padding:10px 10px 20px 10px}
+  .cal-head{display:flex; align-items:center; justify-content:space-between; padding:4px 8px 10px 8px}
+  .cal-head h2{margin:0; font-size:18px; font-weight:900; cursor:pointer}
+  .nav{display:flex; gap:8px}
+  .nav button{border:1px solid var(--border); background:#fff; color:#0f172a; cursor:pointer; width:36px;height:36px;border-radius:10px;font-size:18px;line-height:1}
+  .dow, .grid{display:grid; grid-template-columns:repeat(7,1fr)}
+  .dow{color:var(--muted); font-size:12px; margin:0 8px 8px 8px}
+  .dow div{padding:6px 0; text-align:center}
+  .grid{gap:6px; padding:0 8px}
+  .day{position:relative; height:46px; border-radius:10px; border:1px solid var(--border); background:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; user-select:none; cursor:pointer}
+  .day.empty{background:transparent;border-color:transparent;cursor:default}
+  .day .num{display:inline-flex; align-items:center; justify-content:center; width:32px;height:32px;border-radius:50%; transition:all .2s ease}
+  .day.today{background:var(--today-bg); border-color:#bfdbfe}
+  .day.attended .num{background:var(--accent); color:#fff; box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+  .day.today.attended .num{box-shadow:0 0 0 4px rgba(37,99,235,.22)}
+  .day.flash::after{content:""; position:absolute; inset:-2px; border-radius:12px; border:2px dashed #60a5fa; animation:blink .9s ease 2}
+  @keyframes blink{50%{opacity:.25}}
+
+  .message{padding:12px 16px; margin:0 12px 14px 12px; border-radius:12px; background:#ecfeff; border:1px solid #cffafe; color:#155e75; font-size:15px; display:flex; gap:10px; align-items:flex-start}
+  .message .emoji{font-size:18px; line-height:1}
+  .legend{font-size:12px;color:var(--muted);padding:0 16px 16px 16px}
+
+  /* AI 비서 */
+  .assistant-head{padding:14px 16px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px}
+  .assistant-head h2{margin:0; font-size:18px}
+  .assistant-actions{display:flex; gap:8px}
+  .chat{
+    display:flex; flex-direction:column; gap:10px; padding:14px 16px 10px 16px;
+    overflow-y:auto; max-height:none; min-height:440px; /* ⬆ 기본 더 큼 */
+    border-bottom:1px dashed var(--border);
+  }
+  .bubble{max-width:80%; padding:10px 12px; border-radius:12px; border:1px solid var(--border); font-size:15px; line-height:1.45; white-space:pre-wrap}
+  .bubble.assistant{background:var(--assistant)}
+  .bubble.user{background:var(--user); margin-left:auto}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; padding:8px 16px 8px 16px}
+  .chips button{border:1px solid var(--border); background:#fff; padding:6px 10px; border-radius:999px; cursor:pointer; font-size:14px}
+  .composer{position:sticky; bottom:0; left:0; right:0; background:linear-gradient(#fff,#fff); border-top:1px solid var(--border); padding:10px; display:flex; gap:8px; align-items:center}
+  .composer textarea{flex:1; resize:none; min-height:42px; max-height:140px; border:1px solid var(--border); border-radius:10px; padding:10px; font:inherit}
+
+  /* 토스트(하단) */
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none; z-index:100}
+  .toast.show{animation:pop .2s ease-out forwards, fadeOut .9s 1.2s forwards}
+  @keyframes pop{from{opacity:0;transform:translate(-50%,8px)} to{opacity:1;transform:translate(-50%,0)}}
+  @keyframes fadeOut{to{opacity:0}}
+
+  /* 도전과제 상단 알림 */
+  .ach-toast{position:fixed; top:16px; left:50%; transform:translateX(-50%); background:#1f2937; color:#fff; padding:12px 16px; border-radius:12px; border:1px solid #374151; box-shadow:0 10px 30px rgba(0,0,0,.25); z-index:110; opacity:0; pointer-events:none}
+  .ach-toast.show{animation:drop .22s ease-out forwards, fadeOut 1.4s 1.2s forwards}
+  .ach-toast .tit{font-weight:800; margin:0 6px}
+  .ach-toast .pt{font-weight:800; margin-left:8px}
+  @keyframes drop{from{opacity:0; transform:translate(-50%,-8px)} to{opacity:1; transform:translate(-50%,0)}}
+
+  /* 모달 */
+  .backdrop{position:fixed; inset:0; background:rgba(2,6,23,.42); display:none; align-items:center; justify-content:center; padding:16px; z-index:50}
+  .backdrop.show{display:flex}
+  .modal{width:min(760px, 100%); background:#fff; border:1px solid var(--border); border-radius:14px; box-shadow:0 16px 48px rgba(0,0,0,.25); max-height:80vh; overflow:auto}
+  .modal header{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border)}
+  .modal .body{padding:12px 14px 16px 14px}
+  .grid-years{display:grid; grid-template-columns:repeat(auto-fill, minmax(86px,1fr)); gap:8px}
+  .grid-months{display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin-top:10px}
+  .grid-days{display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-top:10px}
+  .pill{border:1px solid var(--border); border-radius:10px; padding:8px 10px; text-align:center; cursor:pointer}
+  .pill.active{background:var(--accent); color:#fff; border-color:var(--accent)}
+  .pill.today{outline:2px dashed #93c5fd}
+  .section-title{font-weight:800; margin:10px 2px}
+  .controls{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px}
+  .controls input[type="date"], .controls input[type="month"]{border:1px solid var(--border); border-radius:10px; padding:8px 10px; font:inherit}
+  .muted{font-size:12px; color:var(--muted)}
+
+  /* 트로피 모달 */
+  #trophyModal .rank-badge{display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:999px; border:1px solid var(--border); font-weight:800}
+  .trophy-progress{height:12px; background:#eef2f7; border-radius:999px; overflow:hidden; border:1px solid #e5e7eb}
+  .trophy-progress .fill{height:100%; width:0%}
+  .ach-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:10px; margin-top:10px}
+  .ach{border:1px solid var(--border); border-radius:12px; padding:10px; display:flex; gap:10px; align-items:flex-start; background:#fff}
+  .ach .i{font-size:20px}
+  .ach .meta{font-size:13px; color:var(--muted)}
+  .ach.done{background:#f0fdf4; border-color:#bbf7d0}
+  .ach .title{font-weight:800; margin-bottom:4px}
+
+  /* AI 설정 모달 */
+  #aiModal .form-row{display:flex; gap:8px; flex-wrap:wrap; margin:8px 0}
+  #aiModal input, #aiModal select{border:1px solid var(--border); border-radius:10px; padding:8px 10px; font:inherit; width:100%}
+  #aiModal .half{flex:1 1 240px}
+  #aiModal .danger{color:var(--danger)}
+
+  @media (max-width:560px){
+    .view{min-height:560px}
+    .grid-months{grid-template-columns:repeat(4,1fr)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+
+    <!-- 탭 -->
+    <div class="tabs" role="tablist" aria-label="뷰 선택">
+      <button id="tabCalendar" role="tab" aria-selected="true" aria-controls="panelCalendar">달력</button>
+      <button id="tabAssistant" role="tab" aria-selected="false" aria-controls="panelAssistant">AI 비서</button>
+    </div>
+
+    <!-- 헤더 -->
+    <header class="app">
+      <div class="title">
+        <span class="badge" aria-hidden="true">🪥</span>
+        <div>
+          <h1>양치 출석 체크</h1>
+          <div class="sub"><span class="today" id="todayText" title="클릭해서 날짜 점프">—</span></div>
+        </div>
+      </div>
+      <div class="hdr-actions">
+        <button id="trophyBtn" class="icon-btn trophy-btn" title="도전과제/트로피">🏆</button>
+      </div>
+    </header>
+
+    <!-- 좌우 슬라이드 -->
+    <div class="views" id="views">
+      <div class="rail" id="rail">
+
+        <!-- VIEW 1 : 달력 -->
+        <section class="view" id="panelCalendar" role="tabpanel" aria-labelledby="tabCalendar" aria-hidden="false">
+          <div class="view-inner">
+            <div class="action-row">
+              <div class="streaks">
+                <span class="chip">연속 양치: <b id="streakNow">0</b>일</span>
+                <span class="chip">최고 기록: <b id="streakBest">0</b>일</span>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap">
+                <button class="btn primary" id="checkInBtn" type="button">🪥 양치 출석하기</button>
+                <button class="btn danger" id="undoBtn" type="button" disabled>↩️ 출석 취소</button>
+                <button class="btn" id="gotoTodayBtn" type="button">📍 오늘로</button>
+              </div>
+            </div>
+
+            <div class="cal">
+              <div class="cal-head">
+                <div class="nav"><button id="prevBtn" title="이전 달" aria-label="이전 달">‹</button></div>
+                <h2 id="monthTitle" title="클릭하여 연/월/일 바로가기 열기" aria-haspopup="dialog">—</h2>
+                <div class="nav"><button id="nextBtn" title="다음 달" aria-label="다음 달">›</button></div>
+              </div>
+
+              <div class="dow" aria-hidden="true">
+                <div>일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div>토</div>
+              </div>
+              <div class="grid" id="calendarGrid" role="grid" aria-label="출석 달력"></div>
+            </div>
+
+            <div class="message" role="status" aria-live="polite">
+              <div class="emoji" aria-hidden="true">💡</div>
+              <div id="encourage">오늘도 양치로 시작해볼까요?</div>
+            </div>
+            <div class="legend">💡 달력 날짜를 눌러 그 날의 출석을 <b>기록/취소</b>할 수 있어요. (미래 날짜는 불가)</div>
+          </div>
+        </section>
+
+        <!-- VIEW 2 : AI 비서 -->
+        <section class="view" id="panelAssistant" role="tabpanel" aria-labelledby="tabAssistant" aria-hidden="true">
+          <div class="view-inner">
+            <div class="assistant-head">
+              <div>
+                <h2 style="display:inline">양치 AI 비서</h2>
+                <span class="muted" style="display:block">양치 습관, 올바른 칫솔질, 타이머 등 무엇이든 물어보세요. (건강 문제는 전문의 상담 권장)</span>
+              </div>
+              <div class="assistant-actions">
+                <button id="aiSettingsBtn" class="icon-btn" title="AI 연결 설정">⚙️</button>
+              </div>
+            </div>
+
+            <!-- 빠른 질문 확장 -->
+            <div class="chips" id="suggestChips">
+              <button data-q="올바른 양치 방법 알려줘">올바른 양치 방법</button>
+              <button data-q="2분 양치 타이머 시작">2분 타이머</button>
+              <button data-q="치실은 언제 하는 게 좋아?">치실은 언제?</button>
+              <button data-q="내 연속 기록 알려줘">내 연속 기록</button>
+              <button data-q="아이 양치 어떻게 도와줘야 해?">아이 양치</button>
+              <button data-q="가글은 꼭 해야 해?">가글은 필요해?</button>
+              <button data-q="칫솔/치약 추천해줘">칫솔·치약 추천</button>
+              <button data-q="입 냄새 줄이려면?">입 냄새 관리</button>
+              <button data-q="치아 미백 팁 알려줘">미백 팁</button>
+              <button data-q="워터픽 사용법 알려줘">워터픽 사용법</button>
+              <button data-q="양치 루틴을 만들어줘">루틴 만들기</button>
+              <button data-q="양치 알림/리마인더 팁">알림/리마인더</button>
+            </div>
+
+            <div class="chat" id="chatLog" aria-live="polite"></div>
+
+            <div class="composer">
+              <textarea id="chatInput" placeholder="메시지 입력... (Shift+Enter 줄바꿈)" rows="1"></textarea>
+              <button class="btn primary" id="sendBtn">보내기</button>
+              <button class="btn" id="clearChatBtn" title="대화 초기화">🧹</button>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 점프 네비 모달 -->
+<div class="backdrop" id="jumpModal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="연/월/날짜 바로가기">
+  <div class="modal">
+    <header>
+      <strong>연/월/날짜 바로가기</strong>
+      <div><button class="btn" id="jumpCloseBtn">닫기</button></div>
+    </header>
+    <div class="body">
+      <div class="controls">
+        <input type="month" id="monthPicker">
+        <input type="date" id="datePicker">
+        <button class="btn" id="jumpTodayBtn">📍 오늘</button>
+      </div>
+      <div class="muted" style="margin-top:6px">네이티브 선택기 또는 아래 그리드를 사용해 이동하세요.</div>
+      <div class="section-title">연도 선택</div>
+      <div class="grid-years" id="yearGrid"></div>
+      <div class="section-title">월 선택</div>
+      <div class="grid-months" id="monthGrid"></div>
+      <div class="section-title">날짜 선택</div>
+      <div class="grid-days" id="dayGrid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 트로피/도전과제 모달 -->
+<div class="backdrop" id="trophyModal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="도전과제/트로피">
+  <div class="modal">
+    <header>
+      <strong>도전과제 & 트로피</strong>
+      <div><button class="btn" id="trophyCloseBtn">닫기</button></div>
+    </header>
+    <div class="body">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap">
+        <div id="rankBadge" class="rank-badge">🏆 현재 등급</div>
+        <div class="muted" id="rankScoreText">점수 0</div>
+      </div>
+      <div style="margin:10px 0">
+        <div class="trophy-progress"><div class="fill" id="rankProgressFill"></div></div>
+        <div class="muted" id="rankProgressText" style="margin-top:6px">다음 등급까지 0점</div>
+      </div>
+
+      <div class="section-title">도전과제</div>
+      <div class="ach-grid" id="achGrid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- AI 설정 모달 -->
+<div class="backdrop" id="aiModal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="AI 연결 설정">
+  <div class="modal">
+    <header>
+      <strong>AI 연결 설정</strong>
+      <div><button class="btn" id="aiCloseBtn">닫기</button></div>
+    </header>
+    <div class="body">
+      <div class="muted">브라우저에서 직접 호출합니다. <b>API Key는 기기에만 저장</b>되며, 노출되지 않도록 주의하세요.</div>
+      <div class="form-row">
+        <div class="half">
+          <label>제공자</label>
+          <select id="aiProvider">
+            <option value="openai">OpenAI (Chat Completions)</option>
+          </select>
+        </div>
+        <div class="half">
+          <label>모델</label>
+          <input id="aiModel" placeholder="예: gpt-4o-mini" />
+        </div>
+      </div>
+      <div class="form-row">
+        <label>API Key</label>
+        <input id="aiKey" type="password" placeholder="sk-..." />
+      </div>
+      <div class="form-row">
+        <button class="btn primary" id="aiSaveBtn">저장</button>
+        <button class="btn danger" id="aiClearBtn">키 삭제</button>
+      </div>
+      <div class="muted">키가 없으면 앱이 기본(규칙 기반) 답변으로 동작합니다.</div>
+    </div>
+  </div>
+</div>
+
+<!-- 토스트들 -->
+<div class="toast" id="toast" aria-hidden="true">양치 출석 완료!</div>
+<div class="ach-toast" id="achToast" aria-hidden="true"></div>
+
+<script>
+/* ========= Helpers ========= */
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+function showToast(msg){
+  const t=$('#toast'); t.textContent=msg; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+}
+/* 도전과제 상단 알림 (큐 처리) */
+const achQueue=[]; let achShowing=false;
+function queueAchToast(title, points, icon='🏅'){
+  achQueue.push({title,points,icon}); if(!achShowing) playNextAch();
+}
+function playNextAch(){
+  if(!achQueue.length){ achShowing=false; return; }
+  achShowing=true;
+  const {title,points,icon}=achQueue.shift();
+  const el=$('#achToast');
+  el.innerHTML=`<span>${icon}</span><span class="tit"> 도전과제 달성!</span> ${title} <span class="pt">+${points}점</span>`;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+  setTimeout(()=>{ el.classList.remove('show'); setTimeout(playNextAch, 150); }, 2400);
+}
+
+/* ========= Core state ========= */
+const KEY='toothbrush.attendance.v1';
+const KEY_CHAT='toothbrush.chat.v1';
+const KEY_AI='toothbrush.ai.settings.v1';
+const KEY_META='toothbrush.meta.v1'; // rankId, achUnlocked
+
+const pad = n=>String(n).padStart(2,'0');
+const ymd = d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseYmd=s=>{const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d);}
+const addDays=(d,n)=>{const x=new Date(d); x.setDate(x.getDate()+n); x.setHours(0,0,0,0); return x;}
+const diffDays=(a,b)=>Math.round((a-b)/86400000);
+const fmtFullKorean = d => new Intl.DateTimeFormat('ko-KR',{dateStyle:'full'}).format(d);
+const fmtMonthKorean = (y,m0) => `${y}년 ${m0+1}월`;
+
+const today=(()=>{const t=new Date(); t.setHours(0,0,0,0); return t;})();
+const todayKey=ymd(today); const yesterdayKey=ymd(addDays(today,-1));
+
+function loadSet(){ try{const raw=localStorage.getItem(KEY); return new Set(raw?JSON.parse(raw):[]);}catch(e){return new Set();} }
+function saveSet(set){ localStorage.setItem(KEY, JSON.stringify([...set].sort())); }
+
+let attendance=loadSet();
+let viewYear=today.getFullYear();
+let viewMonth=today.getMonth();
+let activeView='calendar';
+let swipe={x:0,y:0,active:false};
+
+/* ========= Streaks ========= */
+function currentStreak(att){ const hasToday=att.has(todayKey); const startKey=hasToday?todayKey:(att.has(yesterdayKey)?yesterdayKey:null); if(!startKey) return 0; let c=0; let d=parseYmd(startKey); while(att.has(ymd(d))){c++; d=addDays(d,-1);} return c;}
+function bestStreak(att){ if(att.size===0) return 0; const dates=[...att].sort(); let best=0, cur=0, prev=null; for(const s of dates){const d=parseYmd(s); if(prev&&diffDays(d,prev)===1)cur++; else cur=1; best=Math.max(best,cur); prev=d;} return best; }
+function encouragementText(s){ if(s===0) return '오늘도 양치로 시작해볼까요?'; if(s===1) return '좋은 시작! 내일도 함께해요.'; if(s<=3) return `벌써 ${s}일 연속! 습관이 자라나요.`; if(s<=6) return `대단해요! ${s}일 연속 양치 중.`; if(s===7) return '1주일 달성! 완벽해요 🎉'; if(s<=13) return `꾸준함이 힘! ${s}일 연속이에요.`; if(s===14) return '2주 연속! 엄지척 👍'; if(s<=20) return `파워 습관 형성 중! ${s}일!`; if(s===21) return '21일! 습관의 벽을 넘었어요!'; if(s<=29) return `꾸준함이 빛나요: ${s}일 연속.`; if(s===30) return '한 달 달성! 스스로가 자랑스러워요! 🏆'; if(s<=49) return `${s}일 연속! 계속 고고!`; if(s===50) return '50일 챌린지 돌파! 대단해요!'; if(s<=65) return `${s}일 연속! 습관이 단단해졌어요.`; if(s===66) return '66일! 습관 완성에 가까워졌어요!'; if(s<100) return `${s}일 연속! 거의 100일이에요!`; if(s===100) return '100일의 기적! 존경합니다 🙌'; return `${s}일 연속! 멈추지 마세요!`; }
+
+/* ========= Trophy / Achievements ========= */
+const TROPHY={
+  ranks:[
+    {id:'bronze',label:'브론즈',min:0,color:'#cd7f32',icon:'🥉'},
+    {id:'silver',label:'실버',min:30,color:'#c0c0c0',icon:'🥈'},
+    {id:'gold',label:'골드',min:80,color:'#ffd700',icon:'🥇'},
+    {id:'platinum',label:'플래티넘',min:140,color:'#e5e4e2',icon:'🏆'},
+    {id:'diamond',label:'다이아',min:220,color:'#67e8f9',icon:'💎'},
+    {id:'master',label:'마스터',min:320,color:'#a78bfa',icon:'👑'}
+  ],
+  achs:[
+    {id:'first',   title:'첫 출석',       desc:'처음으로 출석을 기록하세요', points:5,  test:s=>s.total>=1,    icon:'✨'},
+    {id:'streak3', title:'3일 연속',      desc:'연속 3일 달성',            points:10, test:s=>s.best>=3,     icon:'📅'},
+    {id:'streak7', title:'7일 연속',      desc:'연속 7일 달성',            points:15, test:s=>s.best>=7,     icon:'🔥'},
+    {id:'days30',  title:'총 30일 출석',  desc:'누적 30일 기록',            points:20, test:s=>s.total>=30,   icon:'🗓️'},
+    {id:'days100', title:'총 100일 출석', desc:'누적 100일 기록',           points:95, test:s=>s.total>=100,  icon:'🌟'},
+    {id:'monthOk', title:'이달 개근',     desc:'이번 달 오늘까지 모두 달성', points:25, test:s=>s.monthSoFarPerfect, icon:'✅'},
+    {id:'streak50',title:'50일 연속',     desc:'연속 50일 달성',            points:50, test:s=>s.best>=50,    icon:'🏅'}
+  ]
+};
+function getStats(){
+  const total=attendance.size, best=bestStreak(attendance), cur=currentStreak(attendance);
+  const y=today.getFullYear(), m=today.getMonth(); let ok=true;
+  for(let d=1; d<=today.getDate(); d++){ if(!attendance.has(`${y}-${pad(m+1)}-${pad(d)}`)){ ok=false; break; } }
+  return {total,best,cur,monthSoFarPerfect:ok};
+}
+function computeScore(){
+  const stats=getStats(); let score=stats.total; const achStatus={}; let bonus=0;
+  for(const a of TROPHY.achs){ const done=!!a.test(stats); achStatus[a.id]=done; if(done) bonus+=a.points; }
+  score+=bonus; const ranks=TROPHY.ranks; let cur=ranks[0], next=null;
+  for(let i=0;i<ranks.length;i++){ if(score>=ranks[i].min){cur=ranks[i]; next=ranks[i+1]||null;} }
+  const toNext=next?Math.max(0,next.min-score):0; const percent=next?Math.max(0, Math.min(100, Math.round(((score-cur.min)/(next.min-cur.min))*100))):100;
+  return {stats, score, cur, next, toNext, percent, achStatus};
+}
+function setTrophyBtnAppearance(rank){
+  const btn=$('#trophyBtn'); if(!btn) return;
+  btn.textContent=rank.icon;
+  btn.style.background=`linear-gradient(180deg, ${rank.color}22, ${rank.color}55)`;
+  btn.style.borderColor=rank.color+'77'; btn.style.color='#0f172a';
+  btn.setAttribute('title',`트로피 · ${rank.label}`);
+}
+function updateTrophyUI(showRankUpToast=true){
+  const comp=computeScore();
+  const prev = JSON.parse(localStorage.getItem(KEY_META)||'{}'); const prevRankId=prev.rankId;
+  setTrophyBtnAppearance(comp.cur);
+  if(showRankUpToast && prevRankId && prevRankId!==comp.cur.id){ showToast(`등급 상승! ${comp.cur.label} ${comp.cur.icon}`); }
+  localStorage.setItem(KEY_META, JSON.stringify({ ...(prev||{}), rankId:comp.cur.id, achUnlocked: prev.achUnlocked||[] }));
+
+  const badge=$('#rankBadge'); if(badge){ badge.innerHTML=`${comp.cur.icon} <b>${comp.cur.label}</b>`; badge.style.borderColor=comp.cur.color+'77'; badge.style.background=`${comp.cur.color}11`; }
+  const scoreEl=$('#rankScoreText'); if(scoreEl) scoreEl.textContent=`총 점수 ${comp.score}점`;
+  const fill=$('#rankProgressFill'); if(fill){ fill.style.width=comp.percent+'%'; fill.style.background=`linear-gradient(90deg, ${comp.cur.color}, ${comp.next?comp.next.color:comp.cur.color})`; }
+  const ptxt=$('#rankProgressText'); if(ptxt) ptxt.textContent=comp.next?`다음 등급(${comp.next.label})까지 ${comp.toNext}점`:'최고 등급입니다!';
+  const grid=$('#achGrid');
+  if(grid){ grid.innerHTML=''; for(const a of TROPHY.achs){ const done=comp.achStatus[a.id]; const card=document.createElement('div'); card.className='ach'+(done?' done':''); card.innerHTML=`<div class="i">${a.icon}</div><div><div class="title">${a.title}</div><div class="meta">${a.desc} · ${done?'완료 ✅':'+'+a.points+'점'}</div></div>`; grid.appendChild(card);} }
+}
+
+/* ========= Calendar UI ========= */
+function renderCalendar(flashKey=null){
+  $('#monthTitle').textContent=fmtMonthKorean(viewYear, viewMonth);
+  const grid=$('#calendarGrid'); grid.innerHTML='';
+  const first=new Date(viewYear,viewMonth,1); const firstDow=first.getDay(); const daysInMonth=new Date(viewYear,viewMonth+1,0).getDate();
+  for(let i=0;i<firstDow;i++){ const cell=document.createElement('div'); cell.className='day empty'; grid.appendChild(cell); }
+  for(let day=1; day<=daysInMonth; day++){
+    const cell=document.createElement('div'); cell.className='day'; const key=`${viewYear}-${pad(viewMonth+1)}-${pad(day)}`;
+    cell.setAttribute('role','gridcell'); cell.setAttribute('aria-label', `${viewYear}년 ${viewMonth+1}월 ${day}일`+(attendance.has(key)?' · 출석 완료':' · 미완료'));
+    cell.dataset.date=key;
+    const num=document.createElement('div'); num.className='num'; num.textContent=day; cell.appendChild(num);
+    if(viewYear===today.getFullYear() && viewMonth===today.getMonth() && day===today.getDate()) cell.classList.add('today');
+    if(attendance.has(key)) cell.classList.add('attended');
+    if(flashKey && flashKey===key){ cell.classList.add('flash'); setTimeout(()=>cell.classList.remove('flash'),1600); }
+    grid.appendChild(cell);
+  }
+}
+function updateTodayText(){ $('#todayText').textContent=fmtFullKorean(today); }
+function updateStatsUI(){ const now=currentStreak(attendance), best=bestStreak(attendance); $('#streakNow').textContent=now; $('#streakBest').textContent=best; $('#encourage').textContent=encouragementText(now); updateTrophyUI(false); }
+function updateButtons(){ const done=attendance.has(todayKey); $('#checkInBtn').disabled=done; $('#checkInBtn').textContent=done?'✅ 오늘 출석 완료':'🪥 양치 출석하기'; $('#undoBtn').disabled=!done; }
+
+/* ✅ 출석 토글 */
+function toggleAttendance(key, options={force:null}){
+  const before = computeScore(); // 달성 전 상태
+  const prevMeta = JSON.parse(localStorage.getItem(KEY_META)||'{}');
+  const prevRankId = prevMeta.rankId;
+
+  const d=parseYmd(key); if(d>today){ showToast('미래 날짜는 기록할 수 없어요.'); return; }
+  const has=attendance.has(key);
+  const force = options && 'force' in options ? options.force : null;
+
+  if(force===true || (!has && force===null)){
+    attendance.add(key);
+    saveSet(attendance);
+    renderCalendar(key);
+    updateStatsUI(); updateButtons();
+    showToast(key===todayKey?'양치 출석 완료!':'출석 기록했습니다.');
+  }else if(force===false || (has && force===null)){
+    if(key!==todayKey){ if(!confirm(`${key} 출석을 취소할까요?`)) return; }
+    attendance.delete(key);
+    saveSet(attendance);
+    renderCalendar(key);
+    updateStatsUI(); updateButtons();
+    showToast(key===todayKey?'오늘 출석을 취소했어요.':'출석을 취소했어요.');
+  }
+
+  // 달성 후 상태 비교 → 새로 달성한 도전과제 안내
+  const after = computeScore();
+  for(const a of TROPHY.achs){
+    const was = !!before.achStatus[a.id];
+    const now = !!after.achStatus[a.id];
+    if(!was && now){
+      queueAchToast(a.title, a.points, a.icon);
+      // 메타에 unlocked 저장(중복 방지)
+      const meta = JSON.parse(localStorage.getItem(KEY_META)||'{}');
+      const unlocked = new Set(meta.achUnlocked || []);
+      unlocked.add(a.id);
+      localStorage.setItem(KEY_META, JSON.stringify({ ...meta, achUnlocked:[...unlocked] }));
+    }
+  }
+  // 랭크업 알림(메시지)
+  if(prevRankId && after.cur.id !== prevRankId){
+    showToast(`등급 상승! ${after.cur.label} ${after.cur.icon}`);
+  }
+  // 버튼/모달 UI 최신화
+  updateTrophyUI(false);
+}
+
+/* ========= Jump Navigator ========= */
+const jump={ year:today.getFullYear(), month:today.getMonth()+1, date:today.getDate() };
+function openJumpModal(){ buildYearGrid(); buildMonthGrid(); buildDayGrid(); $('#monthPicker').value=`${jump.year}-${pad(jump.month)}`; $('#datePicker').value=`${jump.year}-${pad(jump.month)}-${pad(jump.date)}`; $('#jumpModal').classList.add('show'); $('#jumpModal').setAttribute('aria-hidden','false'); }
+function closeJumpModal(){ $('#jumpModal').classList.remove('show'); $('#jumpModal').setAttribute('aria-hidden','true'); }
+function buildYearGrid(){ const start=today.getFullYear()-10, end=today.getFullYear()+10; const box=$('#yearGrid'); box.innerHTML=''; for(let y=start;y<=end;y++){ const div=document.createElement('div'); div.className='pill'+(y===jump.year?' active':'')+(y===today.getFullYear()?' today':''); div.textContent=`${y}년`; div.tabIndex=0; div.onclick=()=>{jump.year=y; buildYearGrid(); buildMonthGrid(); buildDayGrid();}; box.appendChild(div);} }
+function buildMonthGrid(){ const box=$('#monthGrid'); box.innerHTML=''; for(let m=1;m<=12;m++){ const div=document.createElement('div'); div.className='pill'+(m===jump.month?' active':'')+((m===today.getMonth()+1 && jump.year===today.getFullYear())?' today':''); div.textContent=`${m}월`; div.tabIndex=0; div.onclick=()=>{jump.month=m; jump.date=1; buildMonthGrid(); buildDayGrid();}; box.appendChild(div);} }
+function buildDayGrid(){ const box=$('#dayGrid'); box.innerHTML=''; const daysInMonth=new Date(jump.year,jump.month,0).getDate(); for(let d=1; d<=daysInMonth; d++){ const key=`${jump.year}-${pad(jump.month)}-${pad(d)}`; const btn=document.createElement('div'); btn.className='pill'+(d===jump.date?' active':''); btn.textContent=`${d}일`; btn.tabIndex=0; btn.onclick=()=>{ jump.date=d; buildDayGrid(); viewYear=jump.year; viewMonth=jump.month-1; renderCalendar(key); closeJumpModal(); setTimeout(()=>{ const cell=[...$('#calendarGrid').children].find(el=>el.dataset && el.dataset.date===key); if(cell){ cell.classList.add('flash'); setTimeout(()=>cell.classList.remove('flash'),1600);} },30); }; box.appendChild(btn);} }
+
+/* ========= Assistant (rule + LLM) ========= */
+const chatLogEl=$('#chatLog');
+function pushMsg(role,text,html=false,id=null){ const div=document.createElement('div'); if(id) div.id=id; div.className=`bubble ${role==='user'?'user':'assistant'}`; if(html) div.innerHTML=text; else div.textContent=text; chatLogEl.appendChild(div); layoutChat(); chatLogEl.scrollTop=chatLogEl.scrollHeight; }
+function replaceMsg(id,text){ const el=document.getElementById(id); if(!el) return; el.textContent=text; layoutChat(); chatLogEl.scrollTop=chatLogEl.scrollHeight; }
+function initAssistant(){ const saved=loadChat(); if(saved && saved.length){ chatLogEl.innerHTML=''; for(const m of saved){ pushMsg(m.role,m.content,m.html); } } else { pushMsg('assistant','안녕하세요! 🪥 양치 도우미예요.\n아래 추천 질문을 눌러 시작해보세요.\n예) “가글은 필요해?”, “칫솔·치약 추천”, “입 냄새 관리”, “미백 팁”, “워터픽 사용법”, “루틴 만들기”, “알림/리마인더” 등'); saveChat(); } }
+function loadChat(){ try{ const raw=localStorage.getItem(KEY_CHAT); return raw?JSON.parse(raw):null; }catch(e){ return null; } }
+function saveChat(){ const msgs=[...chatLogEl.querySelectorAll('.bubble')].map(el=>({role:el.classList.contains('user')?'user':'assistant', content:el.textContent, html:false})); localStorage.setItem(KEY_CHAT, JSON.stringify(msgs)); }
+
+/* AI 설정 */
+function loadAI(){ try{ return JSON.parse(localStorage.getItem(KEY_AI)||'{}'); }catch(e){ return {}; } }
+function saveAI(cfg){ localStorage.setItem(KEY_AI, JSON.stringify(cfg)); }
+function openAIModal(){ const cfg=loadAI(); $('#aiProvider').value=cfg.provider||'openai'; $('#aiModel').value=cfg.model||'gpt-4o-mini'; $('#aiKey').value=cfg.apiKey||''; $('#aiModal').classList.add('show'); $('#aiModal').setAttribute('aria-hidden','false'); }
+function closeAIModal(){ $('#aiModal').classList.remove('show'); $('#aiModal').setAttribute('aria-hidden','true'); }
+$('#aiSettingsBtn').addEventListener('click',openAIModal); $('#aiCloseBtn').addEventListener('click',closeAIModal);
+$('#aiSaveBtn').addEventListener('click',()=>{ const cfg={provider:$('#aiProvider').value, model:$('#aiModel').value.trim(), apiKey:$('#aiKey').value.trim()}; saveAI(cfg); closeAIModal(); showToast('AI 설정을 저장했어요.'); });
+$('#aiClearBtn').addEventListener('click',()=>{ localStorage.removeItem(KEY_AI); $('#aiKey').value=''; showToast('API Key를 삭제했어요.'); });
+
+/* LLM */
+async function talkToLLM(userText){
+  const cfg=loadAI(); if(!cfg.apiKey || cfg.provider!=='openai') return null;
+  try{
+    const bubbles=[...chatLogEl.querySelectorAll('.bubble')];
+    const last=bubbles.slice(-12).map(el=>({role:el.classList.contains('user')?'user':'assistant', content:el.textContent}));
+    const messages=[
+      {role:'system', content:'너는 친절한 한국어 치아관리 도우미야. 간결하고 실용적인 답변을 주고, 필요하면 단계별 목록을 사용해. 건강 문제는 전문의 상담을 권장해.'},
+      {role:'system', content:`사용자 상태(참고): 연속 ${currentStreak(attendance)}일, 최고 ${bestStreak(attendance)}일, 누적 ${attendance.size}일.`},
+      ...last, {role:'user', content:userText}
+    ];
+    const resp=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+cfg.apiKey}, body:JSON.stringify({model:cfg.model||'gpt-4o-mini', messages, temperature:0.4})});
+    if(!resp.ok){const t=await resp.text(); throw new Error('API 오류: '+t);}
+    const data=await resp.json(); return data?.choices?.[0]?.message?.content || '(응답 없음)';
+  }catch(e){ console.error(e); return `연결 오류가 발생했어요.\n- 네트워크/키/모델을 확인해주세요.\n- 오류: ${String(e.message||e)}`; }
+}
+
+/* 규칙 기반 응답(확장) */
+function ruleRespond(t){
+  const s=t.toLowerCase();
+  if(/연속|기록|스트릭|streak/.test(s)){ const now=currentStreak(attendance), best=bestStreak(attendance); return `지금 연속 양치: ${now}일\n최고 기록: ${best}일\n계속 응원할게요!`; }
+  if(/오늘.*(했|했어|출석|기록)/.test(t) || /(today).*(check|did)/i.test(t)){ return attendance.has(todayKey)?'네! 오늘 출석 완료 ✅':'아직이네요. “양치 출석하기” 버튼을 눌러 기록해요!'; }
+  if(/타이머|timer|2분|2minute/.test(s)){ startTwoMinTimer(); return null; }
+  if((/올바른|방법|칫솔질/.test(t) || /brush/.test(s)) && (/양치|칫솔|brush/.test(s))){
+    return `올바른 양치 7단계 ✅
+1) 하루 2회, 최소 2분 (아침/잠자기 전)
+2) 불소치약 사용(성인 1~2cm, 어린이 콩알)
+3) 칫솔모를 치아·잇몸 경계에 45°로 기울여 작은 진동
+4) 어금니 씹는면은 앞뒤로, 앞니 안쪽은 세워 쓸어올리기
+5) 혀도 부드럽게 닦기(혀클리너 OK)
+6) 산성음식 후엔 30분 뒤 양치
+7) 칫솔은 2~3개월마다 교체 + 힘주지 않기`;
+  }
+  if(/치실|floss|잇솔/.test(s) || /순서/.test(t)){
+    return `치실/치간칫솔 가이드 🧵
+- 순서: 치실 → 양치 → (선택) 가글
+- 하루 1회 이상, 자기 전 권장
+- 치간칫솔은 틈 크기에 맞게. 무리한 큰 사이즈 금지
+- 출혈이 지속되면 염증 신호 → 치과 상담 권장`;
+  }
+  if(/가글|mouthwash|헹구|헹굼/.test(s)){
+    return `가글/헹굼 팁 🫗
+- 불소치약 후엔 '가볍게 뱉기' 또는 소량의 물로 1번만 헹구기(불소 유지)
+- 불소 가글은 양치와 '다른 시간대'에(예: 점심)
+- 알코올 프리 제품 권장, 12세 이하는 라벨 지침 준수`;
+  }
+  if(/칫솔|치약|recommend|추천/.test(s)){
+    return `칫솔/치약 추천 🪥
+- 칫솔: 부드러운 모(soft), 헤드는 작게. 전동칫솔은 2분 타이머 내장이라 굿
+- 치약: 불소 1,000~1,500ppm. 시린 이→ 질산칼륨 성분, 미백은 '저연마' 제품 권장
+- 교정 중: 치간칫솔/워터픽 병행, 작은 헤드 사용`;
+  }
+  if(/입 ?냄새|구취|bad breath/.test(s)){
+    return `입 냄새 관리 👃
+- 혀클리너(혀 뒤쪽 중심) 사용, 치실/치간칫솔 필수
+- 수분 섭취·구강건조 관리(침 중요), 커피/흡연/양파류는 회피
+- 편도결석/비염/역류성 식도염 등 다른 원인도 고려 → 지속되면 진료 권장`;
+  }
+  if(/미백|whiten/.test(s)){
+    return `미백 팁 ✨
+- 착색 유발(커피/차/콜라/와인) 줄이고 빨대 사용
+- 과산화수소/과탄산 요소 미백 제품은 지시대로, 민감해지면 즉시 중단
+- 연마 강한 치약 남용 금지, 스케일링/전문 미백은 치과와 상의`;
+  }
+  if(/워터픽|구강세정기|water flosser/.test(s)){
+    return `워터픽 사용법 💦
+- 양치/치실 '보조' 용도. 약한 수압부터 시작
+- 잇몸 선을 따라 45°로 천천히 이동(치아 안·밖 모두)
+- 식후 사용하면 잔여물 제거에 효과적`;
+  }
+  if(/루틴|routine|habit/.test(s)){
+    return `양치 루틴 만들기 📆
+- 트리거-행동-보상: (샤워 후) → 양치 2분 → 달력 체크/스티커
+- 아침/밤 고정 시간대 + 2분 타이머
+- 주간 목표: '연속 7일' → 트로피 달성으로 보상 강화`;
+  }
+  if(/알림|리마인더|reminder|notification/.test(s)){
+    return `알림/리마인더 팁 ⏰
+- 휴대폰 알람/캘린더 반복 등록(아침 7:30, 밤 10:30)
+- 칫솔을 '보이는 곳'에 두기(환경 디자인)
+- 가족/룸메와 공동 체크, 출석 스트릭 공유`;
+  }
+  if(/아이|어린이|초등|유아/.test(t)){
+    return `아이 양치 👶
+- 0~2세: 물수건/실리콘 브러시로 부드럽게
+- 3~6세: 불소치약 콩알만큼, 삼키지 않도록 지도
+- 2분 타이머를 놀이처럼(노래/모래시계)
+- 스티커·출석·트로피로 동기부여`;
+  }
+  if(/교정|브라켓|철/.test(t)){
+    return `교정 중 관리 🔧
+- 식후마다 잔여물 제거, 치간칫솔/워터픽 병행
+- 브라켓 위·아래 45° 각도로 면마다 꼼꼼히
+- 끈적한 간식 피하고, 아픈 부위는 왁스 사용`;
+  }
+  if(/피|출혈|아파|통증|염증|잇몸/.test(t)){
+    return '출혈/통증이 지속되면 전문의 상담을 권장해요. 양치 시 힘을 줄이고, 부드러운 칫솔을 사용해 보세요.';
+  }
+  return '좋은 질문이에요! 조금 더 구체적으로 말씀해주시면 딱 맞는 팁을 드릴게요. 예) “전동칫솔 고르는 법”, “개운하지 않을 때?” 등';
+}
+
+/* 전송 */
+async function smartRespond(userText){
+  const typingId='typing-'+Date.now();
+  pushMsg('assistant','입력 중…',false,typingId);
+  const llm = await talkToLLM(userText);
+  if(llm){ replaceMsg(typingId,llm); saveChat(); layoutChat(); return; }
+  const fallback=ruleRespond(userText);
+  if(fallback!==null){ replaceMsg(typingId,fallback); saveChat(); layoutChat(); }
+  else{ const el=document.getElementById(typingId); if(el) el.remove(); saveChat(); layoutChat(); }
+}
+
+/* 레이아웃: 채팅 영역 확장 계산 */
+function layoutChat(){
+  const chat=$('#chatLog'); const composer=$('#panelAssistant .composer'); if(!chat||!composer) return;
+  const chatTop=chat.getBoundingClientRect().top; const compTop=composer.getBoundingClientRect().top;
+  const avail=Math.max(300, compTop - chatTop - 12); /* ⬆ 최소 높이 확대 */
+  chat.style.maxHeight=avail+'px';
+}
+
+/* 2분 타이머 */
+function startTwoMinTimer(){
+  const id='timer-'+Date.now();
+  const html=`
+  <div id="${id}">
+    <div style="font-weight:700;margin-bottom:6px">⏱️ 2분 양치 타이머</div>
+    <div style="display:flex;align-items:center;gap:8px;margin:6px 0">
+      <div id="${id}-time">02:00</div>
+      <progress id="${id}-bar" max="120" value="0" style="width:180px"></progress>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn primary" id="${id}-start">시작</button>
+      <button class="btn" id="${id}-pause">일시정지</button>
+      <button class="btn danger" id="${id}-reset">초기화</button>
+    </div>
+  </div>`;
+  pushMsg('assistant', html, true);
+
+  let sec=120, running=false, tick=null;
+  const $time=document.getElementById(id+'-time');
+  const $bar=document.getElementById(id+'-bar');
+  const fmt=s=>`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  const update=()=>{ $time.textContent=fmt(sec); $bar.value=120-sec; layoutChat(); };
+  const start=()=>{ if(running) return; running=true; tick=setInterval(()=>{ if(sec>0){ sec--; update(); } else { clearInterval(tick); running=false; alert('2분 완료! 잘하셨어요 🎉'); } },1000); };
+  const pause=()=>{ running=false; clearInterval(tick); };
+  const reset=()=>{ pause(); sec=120; update(); };
+
+  document.getElementById(id+'-start').onclick=start;
+  document.getElementById(id+'-pause').onclick=pause;
+  document.getElementById(id+'-reset').onclick=reset;
+}
+
+/* ========= Slider & Events ========= */
+function applySlide(){ const w=$('#views').clientWidth; const idx=activeView==='calendar'?0:1; $('#rail').style.transform=`translate3d(-${idx*w}px,0,0)`; if(activeView==='assistant') layoutChat(); }
+function setView(name){ activeView=name; $('#tabCalendar').setAttribute('aria-selected',name==='calendar'?'true':'false'); $('#tabAssistant').setAttribute('aria-selected',name==='assistant'?'true':'false'); $('#panelCalendar').setAttribute('aria-hidden',String(name!=='calendar')); $('#panelAssistant').setAttribute('aria-hidden',String(name!=='assistant')); applySlide(); if(name==='assistant'){ $('#chatInput')?.focus(); }}
+
+/* Init & Bind */
+function bindEvents(){
+  $('#tabCalendar').onclick=()=>setView('calendar');
+  $('#tabAssistant').onclick=()=>setView('assistant');
+  const viewsEl=$('#views');
+  viewsEl.addEventListener('touchstart',e=>{ swipe.active=true; swipe.x=e.touches[0].clientX; });
+  viewsEl.addEventListener('touchend',e=>{ if(!swipe.active) return; swipe.active=false; const dx=e.changedTouches[0].clientX-swipe.x; if(Math.abs(dx)>80){ if(dx<0) setView('assistant'); else setView('calendar'); } });
+
+  $('#checkInBtn').onclick=()=>toggleAttendance(todayKey,{force:true});
+  $('#undoBtn').onclick=()=>toggleAttendance(todayKey,{force:false});
+  $('#prevBtn').onclick=()=>{ viewMonth--; if(viewMonth<0){viewMonth=11; viewYear--;} renderCalendar(); };
+  $('#nextBtn').onclick=()=>{ viewMonth++; if(viewMonth>11){viewMonth=0; viewYear++;} renderCalendar(); };
+  $('#gotoTodayBtn').onclick=()=>{ viewYear=today.getFullYear(); viewMonth=today.getMonth(); renderCalendar(todayKey); const cell=[...$('#calendarGrid').children].find(el=>el.dataset && el.dataset.date===todayKey); if(cell){ cell.classList.add('flash'); setTimeout(()=>cell.classList.remove('flash'),1600);} };
+
+  $('#calendarGrid').addEventListener('click',(e)=>{ const cell=e.target.closest('.day'); if(!cell||cell.classList.contains('empty')) return; const key=cell.dataset.date; const isAtt=attendance.has(key); toggleAttendance(key,{force:!isAtt}); });
+
+  // Jump modal
+  $('#monthTitle').onclick=()=>{ jump.year=viewYear; jump.month=viewMonth+1; jump.date=1; openJumpModal(); };
+  $('#todayText').onclick=()=>{ jump.year=today.getFullYear(); jump.month=today.getMonth()+1; jump.date=today.getDate(); openJumpModal(); };
+  $('#jumpCloseBtn').onclick=closeJumpModal;
+  $('#jumpModal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeJumpModal(); });
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeJumpModal(); });
+  $('#monthPicker').addEventListener('change',e=>{ const [y,m]=e.target.value.split('-').map(Number); jump.year=y; jump.month=m; jump.date=1; buildYearGrid(); buildMonthGrid(); buildDayGrid(); viewYear=y; viewMonth=m-1; renderCalendar(); closeJumpModal(); });
+  $('#datePicker').addEventListener('change',e=>{ const [y,m,d]=e.target.value.split('-').map(Number); jump.year=y; jump.month=m; jump.date=d; buildYearGrid(); buildMonthGrid(); buildDayGrid(); const key=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; viewYear=y; viewMonth=m-1; renderCalendar(key); closeJumpModal(); setTimeout(()=>{ const cell=[...$('#calendarGrid').children].find(el=>el.dataset && el.dataset.date===key); if(cell){ cell.classList.add('flash'); setTimeout(()=>cell.classList.remove('flash'),1600);} },30); });
+  $('#jumpTodayBtn').onclick=()=>{ jump.year=today.getFullYear(); jump.month=today.getMonth()+1; jump.date=today.getDate(); viewYear=jump.year; viewMonth=jump.month-1; renderCalendar(todayKey); closeJumpModal(); const cell=[...$('#calendarGrid').children].find(el=>el.dataset && el.dataset.date===todayKey); if(cell){ cell.classList.add('flash'); setTimeout(()=>cell.classList.remove('flash'),1600);} };
+
+  // Chat
+  $('#suggestChips').addEventListener('click',(e)=>{ const btn=e.target.closest('button[data-q]'); if(!btn) return; const q=btn.dataset.q; pushMsg('user',q); saveChat(); smartRespond(q); });
+  function sendChat(){ const ta=$('#chatInput'); const val=ta.value.trim(); if(!val) return; pushMsg('user',val); ta.value=''; smartRespond(val); saveChat(); }
+  $('#sendBtn').onclick=sendChat;
+  $('#chatInput').addEventListener('keydown',(e)=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); sendChat(); } });
+  $('#clearChatBtn').onclick=()=>{ if(!confirm('대화를 초기화할까요?')) return; chatLogEl.innerHTML=''; localStorage.removeItem(KEY_CHAT); initAssistant(); layoutChat(); };
+
+  // Trophy modal
+  function openTrophyModal(){ updateTrophyUI(false); $('#trophyModal').classList.add('show'); $('#trophyModal').setAttribute('aria-hidden','false'); }
+  function closeTrophyModal(){ $('#trophyModal').classList.remove('show'); $('#trophyModal').setAttribute('aria-hidden','true'); }
+  $('#trophyBtn').onclick=openTrophyModal; $('#trophyCloseBtn').onclick=closeTrophyModal; $('#trophyModal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeTrophyModal(); });
+
+  window.addEventListener('resize',()=>{ applySlide(); layoutChat(); },{passive:true});
+}
+
+function initAll(){
+  // 모달 초기화
+  ['jumpModal','trophyModal','aiModal'].forEach(id=>{ const el=document.getElementById(id); if(!el) return; el.classList.remove('show'); el.setAttribute('aria-hidden','true'); el.style.display=''; });
+  updateTodayText(); renderCalendar(); updateStatsUI(); updateButtons(); initAssistant(); setView('calendar'); applySlide(); layoutChat(); updateTrophyUI(false);
+}
+
+/* 전역 오류 → 토스트로 표시 */
+window.addEventListener('error',(e)=>{ try{ showToast('오류: '+(e.message||'스크립트 오류')); }catch(_){ } console.error(e); });
+
+bindEvents(); initAll();
+</script>
+</body>
+</html>
